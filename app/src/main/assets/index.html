@@ -118,6 +118,18 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .btn.ripple::after { animation: ripple .55s ease-out; }
 @keyframes ripple { 0% { transform: translate(-50%,-50%) scale(0); opacity: .8; } 100% { transform: translate(-50%,-50%) scale(30); opacity: 0; } }
 
+/* monthly statement */
+.stmt-days { font-size: 14px; margin: 8px 0 0; line-height: 1.7; font-variant-numeric: tabular-nums; }
+.stmt-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.stmt-actions .btn-got { font-size: 14px; }
+.stmt-title { font-size: 17px; font-weight: 700; margin: 0; }
+@media print {
+  .bg-decor, .wrap > :not(#statement) { display: none !important; }
+  .stmt-actions { display: none !important; }
+  body { background: #fff; color: #000; padding: 0; }
+  #statement { box-shadow: none; border: none; }
+}
+
 /* farm scene */
 .scene { padding: 12px 12px 14px; }
 .farm { width: 100%; height: auto; display: block; border-radius: 14px; }
@@ -381,6 +393,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     </div>
     <div class="cal" id="cal"></div>
     <p class="hint">ഏത് ദിവസവും ടാപ്പ് ചെയ്താൽ കിട്ടി, കിട്ടിയില്ല, ഒന്നുമില്ല എന്ന് മാറും.</p>
+    <button class="btn" id="statBtn" style="width:100%;margin-top:12px;color:var(--accent);font-weight:600">മാസ സ്റ്റേറ്റ്മെന്റ് കാണുക</button>
   </section>
 
   <section class="card settings">
@@ -394,6 +407,25 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     </div>
   </section>
 
+  <section class="card" id="statement" hidden aria-label="മാസ സ്റ്റേറ്റ്മെന്റ്">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <p class="stmt-title">മാസ സ്റ്റേറ്റ്മെന്റ്</p>
+      <span class="hint" style="margin:0" id="stmMonth"></span>
+    </div>
+    <div class="stats">
+      <div class="stat"><b id="sGot">0</b><span>കിട്ടിയ ദിവസം</span></div>
+      <div class="stat"><b id="sMiss">0</b><span>കിട്ടാത്ത ദിവസം</span></div>
+      <div class="stat total"><b id="sTotal">₹0</b><span>ആകെ തുക</span></div>
+    </div>
+    <p class="stmt-days" id="sLitres"></p>
+    <p class="stmt-days" id="sGotDays"></p>
+    <p class="stmt-days" id="sMissDays"></p>
+    <p class="hint" id="sFoot"></p>
+    <div class="stmt-actions">
+      <button class="btn btn-got" id="pdfBtn">PDF ആയി സേവ് ചെയ്യുക</button>
+      <button class="btn" id="closeStmt">അടയ്ക്കുക</button>
+    </div>
+  </section>
   <section class="card lists">
     <div>
       <h3>കിട്ടിയ ദിവസങ്ങൾ</h3>
@@ -567,7 +599,37 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     o.connect(g).connect(c.destination);
     o.start(s); o.stop(s + dur + 0.05);
   }
+  /* goat-like "meh" bleat: buzzy sawtooth through two vowel formants, with vibrato */
+  function bleat(c, s) {
+    var o = c.createOscillator(), g = c.createGain();
+    var f1 = c.createBiquadFilter(), f2 = c.createBiquadFilter();
+    var l = c.createOscillator(), lg = c.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(240, s);
+    o.frequency.linearRampToValueAtTime(300, s + 0.12);
+    o.frequency.linearRampToValueAtTime(210, s + 0.42);
+    l.frequency.value = 6; lg.gain.value = 9;
+    l.connect(lg).connect(o.frequency);
+    f1.type = 'bandpass'; f1.frequency.value = 800; f1.Q.value = 3;
+    f2.type = 'bandpass'; f2.frequency.value = 2300; f2.Q.value = 4;
+    var f2g = c.createGain(); f2g.gain.value = 0.5;
+    g.gain.setValueAtTime(0.0001, s);
+    g.gain.exponentialRampToValueAtTime(0.45, s + 0.05);
+    g.gain.setValueAtTime(0.45, s + 0.28);
+    g.gain.exponentialRampToValueAtTime(0.0001, s + 0.46);
+    o.connect(f1).connect(g);
+    o.connect(f2).connect(f2g).connect(g);
+    g.connect(c.destination);
+    o.start(s); l.start(s); o.stop(s + 0.5); l.stop(s + 0.5);
+  }
   function moo() {
+    if (!soundOn) return;
+    var c = ac(); if (!c) return;
+    var t = c.currentTime;
+    bleat(c, t);
+    bleat(c, t + 0.55);
+  }
+  function oldMoo() {
     if (!soundOn) return;
     var c = ac(); if (!c) return;
     var t = c.currentTime;
@@ -638,6 +700,34 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   $('btnGot').addEventListener('click', function () { setDay(todayKey, true, { bump: true }); });
   $('btnMiss').addEventListener('click', function () { sad(); setDay(todayKey, false); });
   $('cowG').addEventListener('click', function () { moo(); });
+  function showStatement() {
+    var y = view.getFullYear(), m = view.getMonth(), dim = new Date(y, m + 1, 0).getDate();
+    var prefix = y + '-' + pad(m + 1) + '-';
+    var got = [], miss = [];
+    for (var d = 1; d <= dim; d++) {
+      var v = state.days[prefix + pad(d)];
+      if (v === true) got.push(d); else if (v === false) miss.push(d);
+    }
+    $('stmMonth').textContent = fmt(view, { month: 'long', year: 'numeric' });
+    $('sGot').textContent = got.length;
+    $('sMiss').textContent = miss.length;
+    $('sTotal').textContent = '₹' + (got.length * state.price);
+    $('sLitres').textContent = 'ആകെ പാൽ: ' + num(got.length * state.qty) + ' ലിറ്റർ (ദിവസം ' + state.qty + ' ലി, ₹' + state.price + ')';
+    $('sGotDays').textContent = 'കിട്ടിയ ദിവസങ്ങൾ: ' + (got.length ? got.join(', ') : 'ഒന്നുമില്ല');
+    $('sMissDays').textContent = 'കിട്ടാത്ത ദിവസങ്ങൾ: ' + (miss.length ? miss.join(', ') : 'ഒന്നുമില്ല');
+    $('sFoot').textContent = (window.Android && window.Android.exportPdf)
+      ? 'PDF ആയി സേവ് ചെയ്ത് ഷെയർ ചെയ്യാം.'
+      : 'സ്ക്രീൻഷോട്ട് എടുത്ത് ഷെയർ ചെയ്യാം.';
+    $('statement').hidden = false;
+    $('statement').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  $('statBtn').addEventListener('click', showStatement);
+  $('closeStmt').addEventListener('click', function () { $('statement').hidden = true; });
+  $('pdfBtn').addEventListener('click', function () {
+    if (window.Android && window.Android.exportPdf) window.Android.exportPdf();
+    else $('sFoot').textContent = 'ഈ വെബ് പേജിൽ PDF സേവ് ചെയ്യാൻ കഴിയില്ല. സ്ക്രീൻഷോട്ട് എടുക്കുക.';
+  });
+
   $('sndBtn').addEventListener('click', function () {
     soundOn = !soundOn;
     this.textContent = soundOn ? 'ശബ്ദം ഓഫ് ചെയ്യുക' : 'ശബ്ദം ഓൺ ചെയ്യുക';
